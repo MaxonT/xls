@@ -1,0 +1,25 @@
+name: Fork CI tmp (xls 809)
+on:
+  push:
+    branches:
+      - 'tmp/ci-*'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Bazel test ast_generator_test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies via apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev python-is-python3 build-essential liblapack-dev libblas-dev gfortran libtinfo6
+      - name: Install bazelisk
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/bazel https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64
+          sudo chmod +x /usr/local/bin/bazel
+      - name: Bazel test ast_generator_test (opt)
+        run: |
+          bazel test --config=ci -c opt --noshow_progress --test_output=all -- //xls/fuzzer:ast_generator_test //xls/fuzzer:sample_generator_test //xls/fuzzer:fuzz_integration_test
