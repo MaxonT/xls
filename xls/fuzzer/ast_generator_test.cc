@@ -149,6 +149,25 @@ TEST(AstGeneratorMultiTest, GeneratesValidFunctions) {
   }
 }
 
+// Tests that arrays with an ellipsis (`[x, y, ...]`) are generated, and that
+// the generated programs parse and typecheck.
+TEST(AstGeneratorMultiTest, GeneratesArraysWithEllipsis) {
+  FileTable file_table;
+  std::mt19937_64 rng{0};
+  AstGeneratorOptions options;
+  bool found_ellipsis = false;
+  for (int64_t i = 0; i < 32; ++i) {
+    AstGenerator g(options, rng, file_table);
+    std::string module_name = absl::StrFormat("ellipsis_sample_%d", i);
+    XLS_ASSERT_OK_AND_ASSIGN(AnnotatedModule module,
+                             g.Generate("main", module_name));
+    std::string text = module.module->ToString();
+    found_ellipsis = found_ellipsis || absl::StrContains(text, ", ...]");
+    XLS_ASSERT_OK(ParseAndTypecheck<Function>(text, module_name));
+  }
+  EXPECT_TRUE(found_ellipsis);
+}
+
 // Simply tests that we generate a bunch of valid procs with an empty state type
 // using seed 0 (that parse and typecheck).
 TEST(AstGeneratorMultiTest, GeneratesValidProcsWithEmptyState) {
