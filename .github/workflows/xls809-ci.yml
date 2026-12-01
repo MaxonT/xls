@@ -1,0 +1,100 @@
+name: tmp ci xls-809 ellipsis
+on:
+  push:
+    branches: ['tmp/ci-*']
+jobs:
+  fuzzer-test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: google/xls
+          ref: 36a22e9b8982b15d44e4326b12497f293f9f49f2
+          path: xls
+      - name: Write the change under test
+        run: |
+          cat > ellipsis.patch <<'PATCH_EOF'
+          diff --git a/xls/fuzzer/ast_generator.cc b/xls/fuzzer/ast_generator.cc
+          index 237af0cbb..ce61d806d 100644
+          --- a/xls/fuzzer/ast_generator.cc
+          +++ b/xls/fuzzer/ast_generator.cc
+          @@ -1635,6 +1635,16 @@ absl::StatusOr<TypedExpr> AstGenerator::GenerateArray(Context* ctx) {
+               min_stage = std::max(min_stage, t.min_stage);
+             }
+           
+          +  // Sometimes end the array with an ellipsis: the last element is repeated to
+          +  // fill the annotated length, which must be longer than the listed members.
+          +  bool use_ellipsis = RandomBool(0.25);
+          +  int64_t array_size = static_cast<int64_t>(values.size());
+          +  if (use_ellipsis) {
+          +    array_size += absl::Uniform<int64_t>(absl::IntervalClosed, bit_gen_, 1, 3);
+          +    total_width += (array_size - static_cast<int64_t>(values.size())) *
+          +                   GetTypeBitCount(value.type);
+          +  }
+          +
+             XLS_RETURN_IF_ERROR(VerifyAggregateWidth(total_width));
+           
+             // Create a type alias for the return type because arrays of tuples do not
+          @@ -1652,10 +1662,15 @@ absl::StatusOr<TypedExpr> AstGenerator::GenerateArray(Context* ctx) {
+             // when parsing is fixed.
+             auto* element_type_alias = MakeTypeRefTypeAnnotation(value.type);
+             auto* result_type = module_->Make<ArrayTypeAnnotation>(
+          -      fake_span_, element_type_alias, MakeNumber(values.size()));
+          +      fake_span_, element_type_alias, MakeNumber(array_size));
+          +
+          +  Array* array = module_->Make<Array>(fake_span_, value_exprs, use_ellipsis);
+          +  if (use_ellipsis) {
+          +    // An array with an ellipsis must carry its explicit type annotation.
+          +    array->set_type_annotation(result_type);
+          +  }
+           
+          -  return TypedExpr{.expr = module_->Make<Array>(fake_span_, value_exprs,
+          -                                                /*has_ellipsis=*/false),
+          +  return TypedExpr{.expr = array,
+                              .type = result_type,
+                              .last_delaying_op = last_delaying_op,
+                              .min_stage = min_stage};
+          diff --git a/xls/fuzzer/ast_generator_test.cc b/xls/fuzzer/ast_generator_test.cc
+          index 0c500d406..bdf05b0f2 100644
+          --- a/xls/fuzzer/ast_generator_test.cc
+          +++ b/xls/fuzzer/ast_generator_test.cc
+          @@ -149,6 +149,25 @@ TEST(AstGeneratorMultiTest, GeneratesValidFunctions) {
+             }
+           }
+           
+          +// Tests that arrays with an ellipsis (`[x, y, ...]`) are generated, and that
+          +// the generated programs parse and typecheck.
+          +TEST(AstGeneratorMultiTest, GeneratesArraysWithEllipsis) {
+          +  FileTable file_table;
+          +  std::mt19937_64 rng{0};
+          +  AstGeneratorOptions options;
+          +  bool found_ellipsis = false;
+          +  for (int64_t i = 0; i < 32; ++i) {
+          +    AstGenerator g(options, rng, file_table);
+          +    std::string module_name = absl::StrFormat("ellipsis_sample_%d", i);
+          +    XLS_ASSERT_OK_AND_ASSIGN(AnnotatedModule module,
+          +                             g.Generate("main", module_name));
+          +    std::string text = module.module->ToString();
+          +    found_ellipsis = found_ellipsis || absl::StrContains(text, ", ...]");
+          +    XLS_ASSERT_OK(ParseAndTypecheck<Function>(text, module_name));
+          +  }
+          +  EXPECT_TRUE(found_ellipsis);
+          +}
+          +
+           // Simply tests that we generate a bunch of valid procs with an empty state type
+           // using seed 0 (that parse and typecheck).
+           TEST(AstGeneratorMultiTest, GeneratesValidProcsWithEmptyState) {
+          PATCH_EOF
+      - name: Apply the change
+        working-directory: xls
+        run: |
+          git apply --check ../ellipsis.patch
+          git apply ../ellipsis.patch
+          git diff --stat
+      - uses: bazelbuild/setup-bazelisk@v3
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y python3-dev python-is-python3 libtinfo6 build-essential liblapack-dev libblas-dev gfortran
+      - name: Bazel test
+        working-directory: xls
+        run: bazel test --config=ci -c opt --test_output=all -- //xls/fuzzer:ast_generator_test
