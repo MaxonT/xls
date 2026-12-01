@@ -1,0 +1,23 @@
+name: CI 809 fuzzer ellipsis test
+on:
+  push:
+    branches:
+      - 'tmp/ci-*'
+  workflow_dispatch:
+jobs:
+  test:
+    name: Bazel test fuzzer ast_generator (opt)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies via apt
+        run: sudo apt-get install -y python3-dev python-is-python3 build-essential liblapack-dev libblas-dev gfortran libtinfo6
+      - name: Restore bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: "~/.cache/bazel"
+          key: bazel-809-${{ runner.os }}-${{ github.sha }}
+          restore-keys: bazel-809-${{ runner.os }}-
+      - name: Bazel test fuzzer ast_generator_test
+        run: bazel test --config=ci -c opt --noshow_progress --test_output=errors -- //xls/fuzzer:ast_generator_test
