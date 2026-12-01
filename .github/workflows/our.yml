@@ -1,0 +1,28 @@
+name: CI tmp (XLS 809 fuzzer test)
+
+on:
+  push:
+    branches:
+      - 'tmp/ci-*'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ast_generator_test (opt)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: "~/.cache/bazel"
+          key: bazel-cache-xls809-${{ runner.os }}-${{ github.sha }}
+          restore-keys: bazel-cache-xls809-${{ runner.os }}-
+
+      - name: Install dependencies via apt
+        run: sudo apt-get update && sudo apt-get install -y python3-dev python-is-python3 libtinfo6 build-essential liblapack-dev libblas-dev gfortran
+
+      - name: Bazel test target
+        run: bazel test -c opt --test_output=errors //xls/fuzzer:ast_generator_test
