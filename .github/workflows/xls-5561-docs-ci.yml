@@ -1,0 +1,49 @@
+name: XLS 5561 docs verification
+on:
+  push:
+    branches: [tmp/ci-xls-5561-docs]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify PR head
+        run: test "$(git rev-parse HEAD^)" = f2984834ef71976a4f3c015a80e61ff7866c03dd
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install docs dependencies
+        run: pip install mkdocs mkdocs-gen-files mkdocs-material mkdocs-exclude mkdocs-print-site-plugin mdx_truly_sane_lists
+      - name: Build docs
+        run: mkdocs build
+      - name: Check link targets in rendered output
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class Tags(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids, self.hrefs = set(), set()
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if 'id' in attrs:
+                      self.ids.add(attrs['id'])
+                  if tag == 'a' and 'href' in attrs:
+                      self.hrefs.add(attrs['href'])
+
+          tools, solvers = Tags(), Tags()
+          tools.feed(Path('docs/tools/index.html').read_text())
+          solvers.feed(Path('docs/solvers/index.html').read_text())
+          assert 'lec-main' in tools.ids
+          assert 'ir-to-netlist-logical-equivalence-checking-lec' in solvers.ids
+          assert '../solvers/#ir-to-netlist-logical-equivalence-checking-lec' in tools.hrefs
+          assert '../tools/#lec-main' in solvers.hrefs
+          print('Rendered LEC cross-links and target anchors verified')
+          PY
