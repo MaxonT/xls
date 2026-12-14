@@ -1,0 +1,22 @@
+name: XLS 5567 docs build
+on:
+  push:
+    branches: [tmp/ci-xls-5567-docs]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify PR head
+        run: test "$(git rev-parse HEAD^)" = 6ffa8758b69b055067ddc679c237f018a496a8ea
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install docs dependencies
+        run: pip install mkdocs mkdocs-gen-files mkdocs-material mkdocs-exclude mkdocs-print-site-plugin mdx_truly_sane_lists
+      - name: Build docs
+        run: mkdocs build
